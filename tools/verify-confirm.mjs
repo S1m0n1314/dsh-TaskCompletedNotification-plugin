@@ -33,13 +33,16 @@ function makeCtx() {
 }
 
 const ctx = makeCtx();
-const runtime = apply(ctx, { log: false, probe: false });
+const runtime = apply(ctx, { log: false, probe: false }, {
+	ensureClickToFocus: () => ({ registered: false, libDir: '', launcher: '' }),
+	ensureBrand: () => ({ written: false })
+});
 const shown = [];
 runtime.notifier.notify = (input) => shown.push(input);
 
 const agent = {
 	id: 'session-verify-confirm',
-	session: { id: 'session-verify-confirm', header: { id: 'session-verify-confirm', cwd: 'D:\\dsh' }, events: [] }
+	session: { id: 'session-verify-confirm', header: { id: 'session-verify-confirm', cwd: process.cwd() }, events: [] }
 };
 
 // Question path.
@@ -58,6 +61,7 @@ ctx.emit('approval/request', {
 console.log(JSON.stringify(shown, null, 2));
 
 const EXPECTED_TITLE = 'DeepSeek Harness';
+const EXPECTED_BODIES = ['任务操作待确认', '任务待授权'];
 let failures = 0;
 if (shown.length !== 2) {
 	console.error(`expected 2 notifications, got ${shown.length}`);
@@ -68,8 +72,8 @@ for (const [index, item] of shown.entries()) {
 		console.error(`#${index + 1} title should be exactly ${JSON.stringify(EXPECTED_TITLE)}, got ${JSON.stringify(item.title)}`);
 		failures += 1;
 	}
-	if (item.body !== '任务操作待确认') {
-		console.error(`#${index + 1} body should be exactly 任务操作待确认, got ${JSON.stringify(item.body)}`);
+	if (item.body !== EXPECTED_BODIES[index]) {
+		console.error(`#${index + 1} body should be exactly ${JSON.stringify(EXPECTED_BODIES[index])}, got ${JSON.stringify(item.body)}`);
 		failures += 1;
 	}
 }

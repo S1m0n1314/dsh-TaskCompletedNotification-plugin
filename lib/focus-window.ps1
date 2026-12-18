@@ -1,88 +1,147 @@
-param([string]$TitleSuffix = 'DeepSeek Harness')
+param([string]$TitleSuffix = 'DeepSeek')
+
 $ErrorActionPreference = 'Stop'
 
-# Diagnostics: append one line per invocation so a click can be confirmed even
-# when the handler is started with no console (wscript / hidden powershell).
-$logPath = Join-Path $env:USERPROFILE '.dsh\dsh-taskcompletednotification-plugin\focus.log'
-try {
-  $dir = Split-Path -Parent $logPath
-  if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-  Add-Content -LiteralPath $logPath -Encoding UTF8 -Value ((Get-Date).ToString('HH:mm:ss.fff') + ' invoked args=[' + ($args -join ' ') + ']')
-} catch { }
+$baseDir = if ($env:DSH_HOME -and $env:DSH_HOME.Trim().Length -gt 0) { $env:DSH_HOME.Trim() } else { Join-Path $env:USERPROFILE '.dsh' }
+$logDir = Join-Path $baseDir 'dsh-taskcompletednotification-plugin'
+$logPath = Join-Path $logDir 'focus.log'
 
-Add-Type -Namespace DshWinNotify -Name Focus -MemberDefinition @'
-[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
-[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
-[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
-[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
-[DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
-[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
-[DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
-[DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr hWnd);
-[DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
-[DllImport("user32.dll")] public static extern bool SetActiveWindow(IntPtr hWnd);
-[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
+function Write-Log([string]$text) {
+  try {
+    if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
+    $info = $null
+    try { $info = Get-Item -LiteralPath $logPath -ErrorAction SilentlyContinue } catch { }
+    if ($info -and $info.Length -gt 65536) {
+      try { Move-Item -LiteralPath $logPath -Destination ($logPath + '.1') -Force } catch { }
+    }
+    Add-Content -LiteralPath $logPath -Encoding UTF8 -Value ((Get-Date).ToString('HH:mm:ss.fff') + ' ' + $text)
+  } catch { }
+}
+
+Add-Type @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public class DshWinNotifyFocusNative {
+  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr extra);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder sb, int max);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowTextLength(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll")] public static extern IntPtr SetFocus(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool SetActiveWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+}
 '@
 
 $VK_MENU = 0x12
 $KEYEVENTF_KEYUP = 0x0002
+$attached = $false
+$altDown = $false
+$myThread = 0
+$fgThread = 0
+$exitCode = 4
 
-# Find the Harness main window. The title is "<session title> — DeepSeek Harness",
-# so match on the suffix and require a real top-level window.
-$target = Get-Process -Name 'DeepSeek Harness' -ErrorAction SilentlyContinue |
-  Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like "*$TitleSuffix*" } |
-  Select-Object -First 1
-if (-not $target) { Write-Output 'no-window'; exit 3 }
+try {
+  $script:found = New-Object System.Collections.ArrayList
+  $cb = [DshWinNotifyFocusNative+EnumProc]{
+    param([IntPtr]$h, [IntPtr]$l)
+    try {
+      if ([DshWinNotifyFocusNative]::IsWindowVisible($h)) {
+        $len = [DshWinNotifyFocusNative]::GetWindowTextLength($h)
+        if ($len -gt 0) {
+          $sb = New-Object System.Text.StringBuilder ($len + 1)
+          [void][DshWinNotifyFocusNative]::GetWindowText($h, $sb, $sb.Capacity)
+          $title = $sb.ToString()
+          if ($title -like "*$TitleSuffix*") {
+            $procId = [uint32]0
+            [void][DshWinNotifyFocusNative]::GetWindowThreadProcessId($h, [ref]$procId)
+            $pname = ''
+            try { $p = Get-Process -Id $procId -ErrorAction SilentlyContinue; if ($p) { $pname = $p.ProcessName } } catch { }
+            [void]$script:found.Add([pscustomobject]@{ Hwnd = $h; Pid = $procId; Name = $pname; Title = $title })
+          }
+        }
+      }
+    } catch { }
+    return $true
+  }
+  [void][DshWinNotifyFocusNative]::EnumWindows($cb, [IntPtr]::Zero)
 
-$h = $target.MainWindowHandle
-$wasIconic = [DshWinNotify.Focus]::IsIconic($h)
-if ($wasIconic) { $null = [DshWinNotify.Focus]::ShowWindow($h, 9) }   # SW_RESTORE
+  $candidates = @($script:found)
+  if ($candidates.Count -eq 0) {
+    Write-Log 'no-window'
+    $exitCode = 3
+  } else {
+    $fg = [DshWinNotifyFocusNative]::GetForegroundWindow()
+    $fgPid = [uint32]0
+    $fgThread = [DshWinNotifyFocusNative]::GetWindowThreadProcessId($fg, [ref]$fgPid)
+    $target = $candidates | Where-Object { $_.Pid -eq $fgPid } | Select-Object -First 1
+    if (-not $target) {
+      $preferred = @($candidates | Where-Object { $_.Name -match 'DeepSeek|dsh' })
+      if ($preferred.Count -gt 0) { $target = $preferred | Select-Object -First 1 }
+      else { $target = $candidates | Select-Object -First 1 }
+    }
+    $h = $target.Hwnd
+    $wasIconic = [DshWinNotifyFocusNative]::IsIconic($h)
+    if ($wasIconic) { $null = [DshWinNotifyFocusNative]::ShowWindow($h, 9) }
 
-$fg = [DshWinNotify.Focus]::GetForegroundWindow()
-$fgPid = 0
-$fgThread = [DshWinNotify.Focus]::GetWindowThreadProcessId($fg, [ref]$fgPid)
-$myThread = [DshWinNotify.Focus]::GetCurrentThreadId()
+    $myThread = [DshWinNotifyFocusNative]::GetCurrentThreadId()
+    $steps = @()
+    $ok = [DshWinNotifyFocusNative]::SetForegroundWindow($h)
+    $steps += "SetForegroundWindow=$ok"
 
-$steps = @()
-$ok = [DshWinNotify.Focus]::SetForegroundWindow($h)
-$steps += "SetForegroundWindow=$ok"
+    if (-not $ok) {
+      $attached = [DshWinNotifyFocusNative]::AttachThreadInput($myThread, $fgThread, $true)
+      $steps += "AttachThreadInput=$attached"
+      $null = [DshWinNotifyFocusNative]::BringWindowToTop($h)
+      $ok = [DshWinNotifyFocusNative]::SetForegroundWindow($h)
+      $steps += "SetForegroundWindow2=$ok"
+      $null = [DshWinNotifyFocusNative]::SetActiveWindow($h)
+      $null = [DshWinNotifyFocusNative]::SetFocus($h)
+    }
 
-if (-not $ok) {
-  # Documented workaround #1: join the foreground thread's input queue, raise,
-  # then detach.
-  $joined = [DshWinNotify.Focus]::AttachThreadInput($myThread, $fgThread, $true)
-  $steps += "AttachThreadInput=$joined"
-  $null = [DshWinNotify.Focus]::BringWindowToTop($h) | Out-Null
-  $ok = [DshWinNotify.Focus]::SetForegroundWindow($h)
-  $steps += "SetForegroundWindow2=$ok"
-  $null = [DshWinNotify.Focus]::SetActiveWindow($h) | Out-Null
-  $null = [DshWinNotify.Focus]::SetFocus($h) | Out-Null
-  $null = [DshWinNotify.Focus]::AttachThreadInput($myThread, $fgThread, $false)
+    if (-not $ok) {
+      [DshWinNotifyFocusNative]::keybd_event($VK_MENU, 0, 0, [UIntPtr]::Zero)
+      $altDown = $true
+      Start-Sleep -Milliseconds 40
+      $ok = [DshWinNotifyFocusNative]::SetForegroundWindow($h)
+      $steps += "alt+SetForegroundWindow=$ok"
+      Start-Sleep -Milliseconds 40
+    }
+
+    if (-not $ok) {
+      $null = [DshWinNotifyFocusNative]::ShowWindow($h, 6)
+      Start-Sleep -Milliseconds 150
+      $null = [DshWinNotifyFocusNative]::ShowWindow($h, 9)
+      $steps += 'minimize+restore'
+    }
+
+    Start-Sleep -Milliseconds 250
+    $nowFg = [DshWinNotifyFocusNative]::GetForegroundWindow()
+    $nowPid = [uint32]0
+    [void][DshWinNotifyFocusNative]::GetWindowThreadProcessId($nowFg, [ref]$nowPid)
+    $isFg = ($nowFg -eq $h) -or ($nowPid -eq $target.Pid)
+    $result = if ($isFg) { 'FOREGROUND' } else { 'not-foreground' }
+    $exitCode = if ($isFg) { 0 } else { 4 }
+    Write-Log ("targetPid=" + $target.Pid + " name=" + $target.Name + " candidates=" + $candidates.Count + " result=" + $result + " wasMinimized=$wasIconic fgPidNow=$nowPid title=[" + $target.Title + "] | " + ($steps -join ' '))
+  }
+} catch {
+  Write-Log ("error: " + $_.Exception.Message)
+  $exitCode = 5
+} finally {
+  if ($altDown) {
+    try { [DshWinNotifyFocusNative]::keybd_event($VK_MENU, 0, $KEYEVENTF_KEYUP, [UIntPtr]::Zero) } catch { }
+  }
+  if ($attached) {
+    try { [DshWinNotifyFocusNative]::AttachThreadInput($myThread, $fgThread, $false) } catch { }
+  }
 }
-
-if (-not $ok) {
-  # Documented workaround #2, and the strongest: hold ALT while raising the
-  # window, which makes Windows treat the caller as user-initiated.
-  [DshWinNotify.Focus]::keybd_event($VK_MENU, 0, 0, [System.UIntPtr]::Zero)
-  Start-Sleep -Milliseconds 40
-  $ok = [DshWinNotify.Focus]::SetForegroundWindow($h)
-  $steps += "alt+SetForegroundWindow=$ok"
-  Start-Sleep -Milliseconds 40
-  [DshWinNotify.Focus]::keybd_event($VK_MENU, 0, $KEYEVENTF_KEYUP, [System.UIntPtr]::Zero)
-}
-
-if (-not $ok) {
-  # Last resort: minimise then restore, which some shells treat as activation.
-  $null = [DshWinNotify.Focus]::ShowWindow($h, 6)   # SW_MINIMIZE
-  Start-Sleep -Milliseconds 150
-  $null = [DshWinNotify.Focus]::ShowWindow($h, 9)   # SW_RESTORE
-  $steps += 'minimize+restore'
-}
-
-Start-Sleep -Milliseconds 250
-$nowFg = [DshWinNotify.Focus]::GetForegroundWindow()
-$nowPid = 0
-$null = [DshWinNotify.Focus]::GetWindowThreadProcessId($nowFg, [ref]$nowPid)
-$isFg = ($nowFg -eq $h) -or ($nowPid -eq $target.Id)
-Write-Output ("result=" + $(if ($isFg) { 'FOREGROUND' } else { 'not-foreground' }) + " wasMinimized=$wasIconic targetPid=$($target.Id) fgPidNow=$nowPid | " + ($steps -join ' '))
-exit $(if ($isFg) { 0 } else { 4 })
+exit $exitCode

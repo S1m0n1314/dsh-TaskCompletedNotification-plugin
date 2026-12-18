@@ -41,12 +41,15 @@ function makeCtx() {
 
 const session = {
 	id: 'session-verify-turnend',
-	header: { id: 'session-verify-turnend', cwd: 'D:\\dsh' },
+	header: { id: 'session-verify-turnend', cwd: process.cwd() },
 	events: []
 };
 const ctx = makeCtx();
 // quietWhenActiveMs: 0 keeps the presence gate out of the way for this check.
-const runtime = apply(ctx, { log: true, probe: false, quietWhenActiveMs: 0 });
+const runtime = apply(ctx, { log: true, probe: false, quietWhenActiveMs: 0 }, {
+	ensureClickToFocus: () => ({ registered: false, libDir: '', launcher: '' }),
+	ensureBrand: () => ({ written: false })
+});
 
 const shown = [];
 runtime.notifier.notify = (input) => shown.push(input);
@@ -79,8 +82,11 @@ if (dryRun) {
 console.log(`formatted: ${JSON.stringify(shown)}`);
 // Now replay the same fold into a second mount whose notifier really dispatches.
 const realCtx = makeCtx();
-const real = apply(realCtx, { log: true, probe: false, quietWhenActiveMs: 0 });
-const realSession = { id: 'session-verify-turnend-live', header: { id: 'session-verify-turnend-live', cwd: 'D:\\dsh' }, events: [] };
+const real = apply(realCtx, { log: true, probe: false, quietWhenActiveMs: 0 }, {
+	ensureClickToFocus: () => ({ registered: false, libDir: '', launcher: '' }),
+	ensureBrand: () => ({ written: false })
+});
+const realSession = { id: 'session-verify-turnend-live', header: { id: 'session-verify-turnend-live', cwd: process.cwd() }, events: [] };
 realCtx.emit('session/event', realSession, { type: 'turn/start', seq: 1, time: base, data: { turn: 9 } });
 realCtx.emit('session/event', realSession, {
 	type: 'assistant/message',

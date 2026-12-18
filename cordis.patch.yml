@@ -6,8 +6,9 @@
 #
 # The values below are the shipped defaults, restated so the intended behaviour
 # is visible without reading the source:
-#   - one notification per turn, chosen by nature (ask -> 任务操作待确认,
-#     plain completion -> 任务完成)
+#   - ask -> 任务操作待确认, approval -> 任务待授权, completion -> 任务完成
+#   - approval requests from the same step (one model call and its tool calls)
+#     share one toast; a completion toast is still sent after an ask/approval
 #   - no short-turn filter and no "user is active" gate, so a completion is
 #     always reported
 - insert:
@@ -20,4 +21,4 @@
         notifyOnApproval: true
         minTurnMs: 0
         quietWhenActiveMs: 0
-        suppressTurnEndAfterAsk: true
+        suppressTurnEndAfterAsk: false

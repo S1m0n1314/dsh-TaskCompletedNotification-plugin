@@ -87,16 +87,16 @@ writeFileSync(join(releaseDir, 'INSTALL.md'), `# 安装 ${manifest.name} ${versi
 ## 步骤
 
 1. 解开压缩包，得到 \`${releaseName}/\` 目录（放到一个以后不删的位置，例如
-   \`D:\\plugins\\${releaseName}\`）。
+   \`C:\\plugins\\${releaseName}\`）。
 2. 让 DSH 安装这个 bundle：
 
    \`\`\`
-   plugin_manager action=install_bundle target="D:\\plugins\\${releaseName}"
+   plugin_manager action=install_bundle target="C:\\plugins\\${releaseName}"
    \`\`\`
 
    （等价的手工做法：把该目录加进 profile 的 \`package.json\` 依赖，
-   并在 profile 的 \`cordis.patch.yml\` 里加一行
-   \`- insert: - id: dsh-taskcompletednotification-plugin / name: '${manifest.name}'\`。）
+   并在 profile 的 \`dsh.profile.bundles\` 里追加 \`${manifest.name}\`；
+   DSH 会自动加载包内 \`cordis.patch.yml\`，不需要再手写插入行。）
 
 3. **完全退出并重启 DSH**（托盘图标也退出）。插件模块只在启动时载入一次。
 4. 验证：随便发一句话，等这一轮结束，应当看到一条标题「DeepSeek Harness」、
@@ -128,9 +128,7 @@ writeFileSync(join(releaseDir, 'INSTALL.md'), `# 安装 ${manifest.name} ${versi
 \`plugin_manager action=remove_bundle target="${manifest.name}"\`，或从 profile 的
 \`package.json\` 依赖与 \`cordis.patch.yml\` 里移除后重启。
 
-插件卸载时会自动删掉 \`HKCU\\Software\\Classes\\dsh-taskcompletednotification-plugin\`（点击协议；
-协议名与包名无关，是稳定的 URL scheme）。
-若插件目录被手工删除、清理函数没机会运行，请手工删这两个键并删目录：
+点击协议键为多实例共用，插件卸载时不会自动删除；如需彻底清理，请手工删下面两个键并删目录：
 
 - \`HKCU\\Software\\Classes\\dsh-taskcompletednotification-plugin\`
 - \`HKCU\\Software\\Classes\\AppUserModelId\\DeepSeek.Harness.Notify\`

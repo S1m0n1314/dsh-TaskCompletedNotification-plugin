@@ -11,13 +11,17 @@ Option Explicit
 Dim appId, key, libDir, script, shell, fso, qt
 appId = "DeepSeek.Harness.Notify"
 qt = Chr(34)
+libDir = ""
 
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 
 On Error Resume Next
-key = "HKCU\Software\Classes\AppUserModelId\" & appId
-libDir = shell.RegRead(key & "\DshWinNotifyLibDir")
+libDir = shell.RegRead("HKCU\Software\Classes\dsh-taskcompletednotification-plugin\DshWinNotifyLibDir")
+If libDir = "" Or Not fso.FileExists(libDir & "\focus-window.ps1") Then
+  key = "HKCU\Software\Classes\AppUserModelId\" & appId
+  libDir = shell.RegRead(key & "\DshWinNotifyLibDir")
+End If
 On Error GoTo 0
 
 If libDir = "" Or Not fso.FileExists(libDir & "\focus-window.ps1") Then

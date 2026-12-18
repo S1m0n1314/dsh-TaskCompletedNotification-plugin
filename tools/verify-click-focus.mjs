@@ -8,14 +8,15 @@
 // works as shipped.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { ensureClickToFocus, ensureBrand, harnessIconPath, packageRoot } from '../lib/index.js';
 
 const args = new Set(process.argv.slice(2));
 const PROTOCOL = 'dsh-taskcompletednotification-plugin';
 const APP_ID = 'DeepSeek.Harness.Notify';
-const PS = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
-const dataDir = join(process.env.DSH_HOME ?? '.', 'dsh-taskcompletednotification-plugin');
+const PS = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+const dataDir = join(process.env.DSH_HOME ?? join(homedir(), '.dsh'), 'dsh-taskcompletednotification-plugin');
 const spool = join(dataDir, 'spool');
 const stagedLib = join(dataDir, 'lib');
 mkdirSync(spool, { recursive: true });

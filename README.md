@@ -1,6 +1,5 @@
 # dsh-taskcompletednotification-plugin
 
-[![npm](https://img.shields.io/npm/v/dsh-taskcompletednotification-plugin?logo=npm)](https://www.npmjs.com/package/dsh-taskcompletednotification-plugin)
 
 [![发行包下载](https://img.shields.io/badge/%E5%8F%91%E8%A1%8C%E5%8C%85-%E4%B8%8B%E8%BD%BD-2ea44f?logo=github&logoColor=white)](https://github.com/S1m0n1314/dsh-TaskCompletedNotification-plugin/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
@@ -22,21 +21,23 @@ DeepSeek Harness 的 Windows 桌面通知插件：**任务跑完**、**模型在
 |---|---|---|
 | 一轮任务跑完 | `DeepSeek Harness` | `任务完成` |
 | 模型调用 `ask_user_question` 等你选择 | `DeepSeek Harness` | `任务操作待确认` |
-| 模型申请沙箱/权限升级等你授权 | `DeepSeek Harness` | `任务操作待确认` |
+| 模型申请沙箱/权限升级等你授权 | `DeepSeek Harness` | `任务待授权` |
 
 - **点横幅拉起窗口**：点通知后 DSH 窗口自动到前台（最小化也会被恢复）。
 - **署名与图标是它自己**：通知显示为「DeepSeek Harness」+ Harness 图标，而不是「Windows PowerShell」。
-- **一轮只弹一条**：同一轮里已经弹过「待确认」，这一轮结束时就不再重复弹「完成」。
+- **授权通知合并**：同一轮同一步骤（同一批工具调用）产生的多次授权申请合并成一条「任务待授权」通知；进入下一步骤或新的一轮后，再需要授权会重新弹通知。默认授权/提问后轮末仍会弹「任务完成」；把 `suppressTurnEndAfterAsk` 设为 `true` 可开启一轮只弹一条。
 - **子会话不打扰**：subagent 产生的轮次不通知，只通知你本人所在的会话。
 - **不干扰 Harness**：全程只旁听事件，不改任何决定（审批/提问的执行路径完全不受影响）。
 
 ## 安装
 
-### 从社区市场 / npm 安装（推荐）
+### 从 npm 安装（尚未发布）
 
 ```text
-dsh plugin --profile web add dsh-taskcompletednotification-plugin
+dsh plugin --profile <profile> add dsh-taskcompletednotification-plugin
 ```
+
+> 把 `<profile>` 换成实际 profile（例如 `desktop` 或 `web`）。
 
 > 包名与仓库名一致（`package.json` 的 `name` 就是它）。这条命令要求包已经发布到 npm 仓库 ——
 > 本插件目前**尚未发布**，所以现在请先用下面两种方式安装；一旦发布，上面这条命令即可直接使用。
@@ -45,24 +46,24 @@ dsh plugin --profile web add dsh-taskcompletednotification-plugin
 
 1. 在 [Releases](https://github.com/S1m0n1314/dsh-TaskCompletedNotification-plugin/releases/latest)
    下载 `dsh-taskcompletednotification-plugin-<version>.zip` 并解压
-   （例如 `D:\plugins\dsh-taskcompletednotification-plugin-0.1.0`）；
+   （例如 `C:\plugins\dsh-taskcompletednotification-plugin-<version>`）；
 2. 让 DSH 安装这个目录：
 
 ```text
-plugin_manager action=install_bundle target="D:\plugins\dsh-taskcompletednotification-plugin-0.1.0"
+plugin_manager action=install_bundle target="C:\plugins\dsh-taskcompletednotification-plugin-<version>"
 ```
 
 ### 从源码克隆
 
 ```powershell
-git clone https://github.com/S1m0n1314/dsh-TaskCompletedNotification-plugin.git D:\plugins\dsh-taskcompletednotification-plugin
+git clone https://github.com/S1m0n1314/dsh-TaskCompletedNotification-plugin.git C:\plugins\dsh-taskcompletednotification-plugin
 ```
 
 然后同样用 `install_bundle` 指向该目录。
 
 ### 手工装法（与上面等价）
 
-把目录加进 profile 的 `package.json` 依赖，并在 profile 的 `cordis.patch.yml` 里插入：
+把目录加进 profile 的 `package.json` 依赖，并在 `dsh.profile.bundles` 里追加 `dsh-taskcompletednotification-plugin`（DSH 会自动加载包内的 `cordis.patch.yml`）。只加依赖不加 bundles 插件不会挂载。若确实要手工写行，也可在 profile 的 `cordis.patch.yml` 插入：
 
 ```yaml
 - insert:
@@ -93,11 +94,11 @@ git clone https://github.com/S1m0n1314/dsh-TaskCompletedNotification-plugin.git 
 | `notifyOnApproval` | `true` | 模型申请权限通知。 |
 | `minTurnMs` | `0` | 短于该毫秒数的轮次不弹完成通知（`0` = 不限制）。 |
 | `quietWhenActiveMs` | `0` | `0` = 完成通知一定弹；设 `15000` 表示「15 秒内你动过键鼠就不弹」（你正看着屏幕，不打扰）。 |
-| `suppressTurnEndAfterAsk` | `true` | 一轮只弹一条：本轮回过问过/申请过权限，轮末不再弹「任务完成」。 |
+| `suppressTurnEndAfterAsk` | `false` | 设 `true` 时一轮只弹一条：本轮回过问过/申请过权限，轮末不再弹「任务完成」；默认 `false`，提问/授权后轮末仍会弹完成通知。 |
 | `title` | `DeepSeek Harness` | 通知标题，同时作为注册的显示名。 |
 | `focusOnClick` | `true` | 点击横幅把 DSH 窗口拉到前台。 |
 | `registerAppId` | `true` | 注册通知署名与图标。 |
-| `timeoutMs` / `maxConcurrent` / `log` / `probe` | `15000` / `3` / `true` / `false` | 通知进程上限、并发数、诊断日志、诊断模式。 |
+| `timeoutMs` / `maxConcurrent` / `log` / `probe` | `15000` / `3` / `true` / `false` | 通知进程上限、并发数（默认 3，超出排队最多 64 条）、诊断日志、诊断模式。 |
 
 配置示例（关闭点击激活 + 只在离开电脑时提醒完成）：
 
@@ -111,8 +112,7 @@ git clone https://github.com/S1m0n1314/dsh-TaskCompletedNotification-plugin.git 
 
 ### 截图
 
-> 截图待补：需要在 Windows 上真机弹一条通知后截取横幅与通知中心两个画面。
-> 你可以自己用 `node tools/send-test-toast.mjs "测试"` 弹一条来截，我会在这一节放图。
+> 通知外观由 Windows 系统通知设置决定，此处不提供固定截图。
 
 ## 权限说明
 
@@ -120,10 +120,10 @@ git clone https://github.com/S1m0n1314/dsh-TaskCompletedNotification-plugin.git 
 
 | 类别 | 具体内容 | 用途 |
 |---|---|---|
-| 用户目录写入 | `%USERPROFILE%\.dsh\dsh-taskcompletednotification-plugin\`（`log.ndjson`、`spool\`、`lib\`） | 诊断日志、通知暂存、点击处理器副本 |
+| 用户目录写入 | `$DSH_HOME\dsh-taskcompletednotification-plugin\`（默认 `%USERPROFILE%\.dsh\dsh-taskcompletednotification-plugin\`） | 诊断日志、通知暂存、点击处理器副本 |
 | 用户级注册表（HKCU） | `HKCU\Software\Classes\AppUserModelId\DeepSeek.Harness.Notify` | 让通知署名显示为「DeepSeek Harness」+ 图标 |
-| 用户级注册表（HKCU） | `HKCU\Software\Classes\dsh-taskcompletednotification-plugin` | 注册 `dsh-taskcompletednotification-plugin://` 协议，实现「点击横幅拉起窗口」；**插件卸载时会自动删除** |
-| 进程 | 每次通知启动一个 `powershell.exe`（约 1 秒，用完即退，最多 3 个并发） | 调用 Windows 通知 API |
+| 用户级注册表（HKCU） | `HKCU\Software\Classes\dsh-taskcompletednotification-plugin` | 注册 `dsh-taskcompletednotification-plugin://` 协议，实现「点击横幅拉起窗口」；多实例共用，不随插件卸载自动删除，可手动删除该键 |
+| 进程 | 每次通知启动一个 `powershell.exe`（约 1 秒，用完即退；默认最多 3 个并发，超出排队，最多 64 条待发） | 调用 Windows 通知 API |
 | 网络 | 无 | 插件本身不联网 |
 
 不想要某些改动：`registerAppId: false` 关闭署名注册、`focusOnClick: false` 关闭点击激活、
@@ -146,13 +146,13 @@ git clone https://github.com/S1m0n1314/dsh-TaskCompletedNotification-plugin.git 
 
 **4. 点击拉起窗口** —— 通知带 `activationType="protocol"` 与 `launch="dsh-taskcompletednotification-plugin://focus"`，
 点击时由系统按协议启动一个无窗口的 `wscript` 启动器，再跑 `lib/focus-window.ps1`：
-定位标题以 `DeepSeek Harness` 结尾的主窗口、必要时从最小化恢复，并在 `SetForegroundWindow`
-被前台锁拒绝时依次改用 `AttachThreadInput`、按住 ALT 再抢。
+定位标题包含 `DeepSeek` 的主窗口（多窗口时优先当前前台窗口）、必要时从最小化恢复，并在 `SetForegroundWindow`
+被前台锁拒绝时依次改用 `AttachThreadInput`、按住 ALT 再抢。`verify-confirm.mjs` / `verify-turnend.mjs` 会运行真实插件逻辑（后者会真实弹窗），`verify-click-focus.mjs` 会切换前台窗口。
 
 ## 自测
 
 ```powershell
-node tools/smoke.mjs                  # 39 项离线测试，不需要 Windows 也能跑
+node tools/smoke.mjs                  # 48 项离线测试，不需要 Windows 也能跑
 node tools/send-test-toast.mjs "正文"  # 走插件自己的链路真弹一条
 node tools/verify-click-focus.mjs      # 验证「点击拉起窗口」这条链
 node tools/pack.mjs                    # 重新打包发行版到 ../dist/
