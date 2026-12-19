@@ -1,3 +1,7 @@
+## 0.3.2
+
+- 首次通知会等待 AUMID `DisplayName` 注册完成，避免全新安装后第一条通知显示成 `DeepSeek.Harness.Notify`
+
 ## 0.3.1
 
 - 修复 Windows 当前无 `Get-Process.MainWindowHandle` 时报 `no-window` 的问题：改用 EnumWindows 按标题枚举窗口并优先前台窗口，再尝试置前

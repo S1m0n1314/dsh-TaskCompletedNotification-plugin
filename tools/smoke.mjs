@@ -130,6 +130,7 @@ function mount(config, services) {
 	const shown = [];
 	if (runtime !== undefined && runtime.notifier !== undefined) {
 		runtime.notifier.notify = (input) => shown.push(input);
+		runtime.notifier.notifyWhenReady = (input) => shown.push(input);
 	}
 	return { ctx, runtime, shown, calls };
 }
